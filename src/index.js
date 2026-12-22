@@ -21,7 +21,7 @@ const isOwner = id => Boolean(OWNER_ID && id === OWNER_ID);
 const hasStaffRole = async (member, cfg) => {
   if (member.permissions.has(PermissionFlagsBits.ManageGuild) || isOwner(member.id)) return true;
   const ids = [cfg.staffRoleId, ...Object.values(cfg.ticketTypes||{}).map(x=>x.roleId)].filter(Boolean);
-  return ids.some(id=>member.roles.cache.has(id));
+  return Boolean(member.roles?.cache && ids.some(id=>member.roles.cache.has(id)));
 };
 const makeKey = () => `VT-${crypto.randomBytes(4).toString('hex').toUpperCase()}-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
 const safeName = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9-]/g,'-').replace(/-+/g,'-').slice(0,35);
@@ -78,7 +78,11 @@ async function validateImage(url) {
   return r.url;
 }
 
-client.once('ready',()=>console.log(`Online como ${client.user.tag}`));
+client.once('ready',()=>console.log(`✅ Online como ${client.user.tag} | ${client.guilds.cache.size} servidor(es)`));
+client.on('shardError', err => console.error('[Discord] Erro de conexão do shard:', err));
+client.on('error', err => console.error('[Discord] Erro do cliente:', err));
+process.on('unhandledRejection', reason => console.error('[Node] Promise rejeitada sem tratamento:', reason));
+process.on('uncaughtException', err => { console.error('[Node] Exceção não tratada:', err); process.exit(1); });
 client.on('interactionCreate',async interaction=>{
   try {
     if (interaction.isChatInputCommand()) {
@@ -109,7 +113,7 @@ client.on('interactionCreate',async interaction=>{
         const qty=interaction.options.getInteger('quantidade',true), days=interaction.options.getInteger('validade-dias');
         const keys=Array.from({length:qty},makeKey);
         for (const key of keys) await pool.query('INSERT INTO license_keys(key_value,created_by,expires_at) VALUES($1,$2,$3)',[key,user.id,days?new Date(Date.now()+days*86400000):null]);
-        return interaction.reply({content:`✅ **${qty} Key(s) gerada(s).**\nValidade: ${days?`${days} dias`:'Sem expiração'}\n\n${keys.map(k=>`[0;32m${k}[0m`).join('\n')}\n\n⚠️ Cada Key pode ser resgatada uma única vez.`,ephemeral:true});
+        return interaction.reply({content:`✅ **${qty} Key(s) gerada(s).**\nValidade: ${days?`${days} dias`:'Sem expiração'}\n\n${keys.map(k=>`\`${k}\``).join('\n')}\n\n⚠️ Cada Key pode ser resgatada uma única vez.`,ephemeral:true});
       }
       if (cmd==='revogar-key') {
         if (!await requireOwner(interaction)) return;
@@ -241,7 +245,21 @@ client.on('interactionCreate',async interaction=>{
 });
 
 (async()=>{
-  if (!process.env.DISCORD_TOKEN || !process.env.DATABASE_URL || !OWNER_ID) throw new Error('Configure DISCORD_TOKEN, DATABASE_URL e OWNER_DISCORD_ID.');
-  await initDb();
+  const missing = ['DISCORD_TOKEN','OWNER_DISCORD_ID'].filter(name => !process.env[name]);
+  if (missing.length) throw new Error(`Variáveis ausentes na Railway: ${missing.join(', ')}.`);
+  let connected = false;
+  for (let attempt = 1; attempt <= 12; attempt++) {
+    try {
+      await initDb();
+      connected = true;
+      console.log('✅ PostgreSQL conectado e tabelas verificadas.');
+      break;
+    } catch (err) {
+      console.error(`[PostgreSQL] Tentativa ${attempt}/12 falhou:`, err.message);
+      if (attempt === 12) throw err;
+      await new Promise(resolve => setTimeout(resolve, Math.min(5000 * attempt, 30000)));
+    }
+  }
+  if (!connected) throw new Error('Não foi possível conectar ao PostgreSQL.');
   await client.login(process.env.DISCORD_TOKEN);
 })().catch(err=>{console.error('Falha ao iniciar:',err);process.exit(1);});
