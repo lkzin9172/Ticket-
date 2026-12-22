@@ -1,0 +1,9 @@
+{
+  "name": "ticket-pro-bot",
+  "version": "1.0.0",
+  "description": "Discord ticket and license bot with PostgreSQL persistence",
+  "main": "src/index.js",
+  "scripts": {"start": "node src/index.js", "deploy": "node src/deploy-commands.js"},
+  "engines": {"node": ">=20"},
+  "dependencies": {"discord.js": "^14.19.3", "dotenv": "^16.4.7", "pg": "^8.13.3"}
+}
